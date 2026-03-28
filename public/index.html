@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TOTP 多用户验证码工具</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: #141b34;
+      --muted: #8fa1d1;
+      --text: #eef3ff;
+      --accent: #6ea8fe;
+      --ok: #2ed573;
+      --warn: #ffa502;
+      --danger: #ff6b81;
+      --border: rgba(255,255,255,.08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: linear-gradient(180deg, #0a0f1f 0%, #111933 100%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; }
+    .hero { margin-bottom: 18px; }
+    .hero h1 { margin: 0 0 8px; font-size: 32px; }
+    .hero p { margin: 0; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: 380px 1fr; gap: 16px; }
+    .card {
+      background: rgba(20,27,52,.92);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: 0 18px 50px rgba(0,0,0,.24);
+      backdrop-filter: blur(6px);
+    }
+    h2 { margin: 0 0 12px; font-size: 18px; }
+    .muted { color: var(--muted); }
+    .row { display: grid; gap: 10px; margin-top: 12px; }
+    .inline { display: flex; gap: 10px; }
+    .inline > * { flex: 1; }
+    input, textarea, button {
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #0d1430;
+      color: var(--text);
+      padding: 12px 14px;
+      font-size: 14px;
+    }
+    textarea { min-height: 88px; resize: vertical; }
+    button {
+      background: linear-gradient(135deg, #4f8cff, #7b61ff);
+      border: 0;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: #1a2346;
+      border: 1px solid var(--border);
+      font-weight: 600;
+    }
+    .dropzone {
+      border: 2px dashed rgba(110,168,254,.45);
+      border-radius: 16px;
+      padding: 22px;
+      text-align: center;
+      background: rgba(110,168,254,.06);
+      transition: .2s ease;
+      cursor: pointer;
+    }
+    .dropzone.drag { background: rgba(110,168,254,.14); border-color: var(--accent); }
+    .accounts { display: grid; gap: 12px; margin-top: 14px; }
+    .account {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      background: rgba(255,255,255,.03);
+    }
+    .account-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .issuer { font-size: 12px; color: var(--muted); }
+    .code { font-size: 36px; font-weight: 800; letter-spacing: 4px; margin: 10px 0 8px; }
+    .progress { height: 10px; border-radius: 999px; overflow: hidden; background: rgba(255,255,255,.08); }
+    .bar { height: 100%; background: linear-gradient(90deg, var(--ok), var(--warn)); width: 0%; transition: width 1s linear; }
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border-radius: 999px;
+      padding: 6px 10px;
+      background: rgba(46,213,115,.12);
+      color: #7bed9f;
+      font-size: 12px;
+    }
+    .msg { margin-top: 10px; font-size: 13px; min-height: 20px; }
+    .ok { color: #7bed9f; }
+    .err { color: #ff8fa3; }
+    .tiny { font-size: 12px; color: var(--muted); }
+    img.preview { max-width: 100%; border-radius: 14px; display: block; margin-top: 12px; border: 1px solid var(--border); }
+    .hidden { display: none; }
+    .userbox {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.04); margin-bottom: 12px;
+    }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .code { font-size: 30px; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <h1>动态密码工具 · 多用户版</h1>
+      <p>支持注册登录、每个用户独立保存自己的验证码账户、导入二维码图片并自动生成动态码。</p>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <div id="authBox">
+          <h2>登录 / 注册</h2>
+          <div class="row">
+            <input id="username" placeholder="用户名" />
+            <input id="password" type="password" placeholder="密码" />
+            <div class="inline">
+              <button id="loginBtn">登录</button>
+              <button id="registerBtn" class="secondary">注册</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="appBox" class="hidden">
+          <div class="userbox">
+            <div>
+              <div><strong id="currentUser">-</strong></div>
+              <div class="tiny">每个用户数据独立保存到服务器本地</div>
+            </div>
+            <button id="logoutBtn" class="secondary" style="width:auto;">退出</button>
+          </div>
+
+          <h2>导入</h2>
+          <label class="dropzone" id="dropzone">
+            <div><strong>点这里上传二维码图片</strong>，或把图片拖进来</div>
+            <div class="tiny" style="margin-top:8px;">支持截图、PNG、JPG、WEBP。二维码图片只在浏览器里解析。</div>
+            <input id="fileInput" type="file" accept="image/*" hidden />
+          </label>
+          <img id="preview" class="preview hidden" alt="二维码预览" />
+          <div class="msg" id="fileMsg"></div>
+
+          <div class="row">
+            <textarea id="uriInput" placeholder="或者直接粘贴 otpauth://totp/... 链接"></textarea>
+            <div class="inline">
+              <button id="parseBtn">解析并保存账号</button>
+              <button id="sampleBtn" class="secondary">填入示例</button>
+            </div>
+          </div>
+
+          <div class="row" style="margin-top:18px;">
+            <h2 style="margin-bottom:0;">手动添加</h2>
+            <input id="issuerInput" placeholder="平台名，例如 Google / Binance" />
+            <input id="labelInput" placeholder="账号名，例如 boss@gmail.com" />
+            <input id="secretInput" placeholder="Secret（Base32）" />
+            <button id="addManualBtn" class="secondary">手动添加账号</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>我的验证码</h2>
+        <div id="summary" class="muted">请先登录。</div>
+        <div class="row" style="margin-top:14px;">
+          <div class="inline">
+            <button id="exportBtn" class="secondary">导出当前用户备份</button>
+            <button id="clearBtn" class="secondary">清空当前用户账号</button>
+          </div>
+          <input id="importBackupInput" type="file" accept="application/json" />
+        </div>
+        <div class="accounts" id="accounts"></div>
+      </section>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script>
+    const accountsEl = document.getElementById('accounts');
+    const summaryEl = document.getElementById('summary');
+    const uriInput = document.getElementById('uriInput');
+    const fileInput = document.getElementById('fileInput');
+    const dropzone = document.getElementById('dropzone');
+    const preview = document.getElementById('preview');
+    const fileMsg = document.getElementById('fileMsg');
+    const issuerInput = document.getElementById('issuerInput');
+    const labelInput = document.getElementById('labelInput');
+    const secretInput = document.getElementById('secretInput');
+    const importBackupInput = document.getElementById('importBackupInput');
+    const authBox = document.getElementById('authBox');
+    const appBox = document.getElementById('appBox');
+    const currentUserEl = document.getElementById('currentUser');
+
+    let currentUser = null;
+    let accounts = [];
+
+    async function api(url, options = {}) {
+      const res = await fetch(url, {
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        ...options
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || '请求失败');
+      return data;
+    }
+
+    function showMsg(text, type = 'ok') {
+      fileMsg.innerHTML = `<span class="${type}">${escapeHtml(text)}</span>`;
+    }
+
+    function base32ToBytes(base32) {
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+      const cleaned = (base32 || '').toUpperCase().replace(/=+$/,'').replace(/[^A-Z2-7]/g, '');
+      let bits = '';
+      for (const c of cleaned) {
+        const val = alphabet.indexOf(c);
+        if (val === -1) throw new Error('Secret 不是合法的 Base32');
+        bits += val.toString(2).padStart(5, '0');
+      }
+      const bytes = [];
+      for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+      return new Uint8Array(bytes);
+    }
+
+    async function hmacSha1(keyBytes, messageBytes) {
+      const cryptoKey = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+      const sig = await crypto.subtle.sign('HMAC', cryptoKey, messageBytes);
+      return new Uint8Array(sig);
+    }
+
+    async function generateTOTP(secret, digits = 6, period = 30) {
+      const key = base32ToBytes(secret);
+      const counter = Math.floor(Date.now() / 1000 / period);
+      const buf = new ArrayBuffer(8);
+      const view = new DataView(buf);
+      view.setUint32(0, Math.floor(counter / 2 ** 32));
+      view.setUint32(4, counter >>> 0);
+      const hmac = await hmacSha1(key, new Uint8Array(buf));
+      const offset = hmac[hmac.length - 1] & 0x0f;
+      const codeInt = ((hmac[offset] & 0x7f) << 24) | ((hmac[offset + 1] & 0xff) << 16) | ((hmac[offset + 2] & 0xff) << 8) | (hmac[offset + 3] & 0xff);
+      return String(codeInt % (10 ** digits)).padStart(digits, '0');
+    }
+
+    function parseOtpAuthUri(uri) {
+      if (!uri || !uri.startsWith('otpauth://')) throw new Error('这不是合法的 otpauth 链接');
+      const url = new URL(uri);
+      if (url.hostname !== 'totp') throw new Error('当前只支持 TOTP');
+      const rawLabel = decodeURIComponent(url.pathname.replace(/^\//, ''));
+      const params = url.searchParams;
+      const secret = (params.get('secret') || '').replace(/\s+/g, '');
+      if (!secret) throw new Error('链接里没有 secret');
+      const issuer = params.get('issuer') || (rawLabel.includes(':') ? rawLabel.split(':')[0] : '未命名平台');
+      const label = rawLabel.includes(':') ? rawLabel.split(':').slice(1).join(':') : rawLabel;
+      const digits = Number(params.get('digits') || '6');
+      const period = Number(params.get('period') || '30');
+      const algorithm = (params.get('algorithm') || 'SHA1').toUpperCase();
+      if (algorithm !== 'SHA1') throw new Error('当前版本先支持 SHA1');
+      return { id: crypto.randomUUID(), issuer, label, secret, digits, period, createdAt: new Date().toISOString() };
+    }
+
+    function formatCode(code) { return code.length === 6 ? code.slice(0, 3) + ' ' + code.slice(3) : code; }
+    function remaining(period = 30) { return period - (Math.floor(Date.now() / 1000) % period); }
+    function escapeHtml(str) { return String(str).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;'); }
+
+    async function saveAccounts() {
+      await api('/api/accounts', { method: 'POST', body: JSON.stringify({ accounts }) });
+    }
+
+    async function loadAccounts() {
+      const data = await api('/api/accounts');
+      accounts = data.accounts || [];
+      render();
+    }
+
+    async function render() {
+      if (!currentUser) {
+        summaryEl.textContent = '请先登录。';
+        accountsEl.innerHTML = '';
+        return;
+      }
+      if (!accounts.length) {
+        summaryEl.textContent = '当前用户还没有账号，先导入一个二维码。';
+        accountsEl.innerHTML = '';
+        return;
+      }
+      summaryEl.textContent = `用户 ${currentUser.username} 已保存 ${accounts.length} 个账号。`;
+      accountsEl.innerHTML = '';
+      for (const acc of accounts) {
+        const wrap = document.createElement('div');
+        wrap.className = 'account';
+        let code = '------';
+        let err = null;
+        try { code = await generateTOTP(acc.secret, acc.digits, acc.period); } catch (e) { err = e.message || '生成失败'; }
+        const left = Math.max(0, remaining(acc.period));
+        const pct = (left / acc.period) * 100;
+        wrap.innerHTML = `
+          <div class="account-top">
+            <div>
+              <div><strong>${escapeHtml(acc.label || '未命名账号')}</strong></div>
+              <div class="issuer">${escapeHtml(acc.issuer || '未命名平台')}</div>
+            </div>
+            <div class="tag">剩余 ${left}s</div>
+          </div>
+          <div class="code">${err ? '错误' : formatCode(code)}</div>
+          <div class="progress"><div class="bar" style="width:${pct}%"></div></div>
+          <div class="msg ${err ? 'err' : 'ok'}">${err ? escapeHtml(err) : '验证码可直接用'}</div>
+          <div class="inline" style="margin-top:12px;">
+            <button data-copy="${err ? '' : code}" class="secondary copy-btn">复制验证码</button>
+            <button data-id="${acc.id}" class="secondary del-btn">删除</button>
+          </div>`;
+        accountsEl.appendChild(wrap);
+      }
+      bindCardButtons();
+    }
+
+    function bindCardButtons() {
+      document.querySelectorAll('.copy-btn').forEach(btn => {
+        btn.onclick = async () => {
+          const code = btn.getAttribute('data-copy');
+          if (!code) return;
+          await navigator.clipboard.writeText(code);
+          btn.textContent = '已复制';
+          setTimeout(() => btn.textContent = '复制验证码', 1200);
+        };
+      });
+      document.querySelectorAll('.del-btn').forEach(btn => {
+        btn.onclick = async () => {
+          const id = btn.getAttribute('data-id');
+          accounts = accounts.filter(a => a.id !== id);
+          await saveAccounts();
+          render();
+        };
+      });
+    }
+
+    async function parseAndAdd(uri) {
+      const acc = parseOtpAuthUri(uri.trim());
+      accounts.unshift(acc);
+      await saveAccounts();
+      uriInput.value = '';
+      showMsg('二维码/链接解析成功，账号已保存。');
+      render();
+    }
+
+    async function decodeQrFromFile(file) {
+      const bitmap = await createImageBitmap(file);
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bitmap, 0, 0);
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const result = jsQR(imgData.data, imgData.width, imgData.height);
+      if (!result || !result.data) throw new Error('没识别到二维码，换张更清晰的截图试试');
+      return result.data;
+    }
+
+    async function refreshMe() {
+      try {
+        const data = await api('/api/me');
+        currentUser = data.user;
+        currentUserEl.textContent = currentUser.username;
+        authBox.classList.add('hidden');
+        appBox.classList.remove('hidden');
+        await loadAccounts();
+      } catch {
+        currentUser = null;
+        authBox.classList.remove('hidden');
+        appBox.classList.add('hidden');
+        render();
+      }
+    }
+
+    document.getElementById('loginBtn').onclick = async () => {
+      try {
+        await api('/api/login', { method: 'POST', body: JSON.stringify({ username: username.value.trim(), password: password.value }) });
+        showMsg('登录成功。');
+        await refreshMe();
+      } catch (e) { showMsg(e.message, 'err'); }
+    };
+
+    document.getElementById('registerBtn').onclick = async () => {
+      try {
+        await api('/api/register', { method: 'POST', body: JSON.stringify({ username: username.value.trim(), password: password.value }) });
+        showMsg('注册成功，已自动登录。');
+        await refreshMe();
+      } catch (e) { showMsg(e.message, 'err'); }
+    };
+
+    document.getElementById('logoutBtn').onclick = async () => {
+      await api('/api/logout', { method: 'POST' });
+      currentUser = null;
+      accounts = [];
+      showMsg('已退出。');
+      await refreshMe();
+    };
+
+    document.getElementById('parseBtn').onclick = async () => {
+      try { await parseAndAdd(uriInput.value); } catch (e) { showMsg(e.message, 'err'); }
+    };
+
+    document.getElementById('sampleBtn').onclick = () => {
+      uriInput.value = 'otpauth://totp/Demo:boss@gmail.com?secret=JBSWY3DPEHPK3PXP&issuer=Demo';
+    };
+
+    document.getElementById('addManualBtn').onclick = async () => {
+      try {
+        const secret = secretInput.value.trim();
+        if (!secret) throw new Error('请填 Secret');
+        accounts.unshift({ id: crypto.randomUUID(), issuer: issuerInput.value.trim() || '未命名平台', label: labelInput.value.trim() || '未命名账号', secret, digits: 6, period: 30, createdAt: new Date().toISOString() });
+        await saveAccounts();
+        issuerInput.value = '';
+        labelInput.value = '';
+        secretInput.value = '';
+        showMsg('手动添加成功。');
+        render();
+      } catch (e) { showMsg(e.message, 'err'); }
+    };
+
+    fileInput.onchange = async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      await handleFile(file);
+    };
+
+    dropzone.onclick = () => fileInput.click();
+    ['dragenter', 'dragover'].forEach(type => {
+      dropzone.addEventListener(type, e => { e.preventDefault(); dropzone.classList.add('drag'); });
+    });
+    ['dragleave', 'drop'].forEach(type => {
+      dropzone.addEventListener(type, e => { e.preventDefault(); dropzone.classList.remove('drag'); });
+    });
+    dropzone.addEventListener('drop', async e => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file) await handleFile(file);
+    });
+
+    async function handleFile(file) {
+      try {
+        preview.src = URL.createObjectURL(file);
+        preview.classList.remove('hidden');
+        const text = await decodeQrFromFile(file);
+        uriInput.value = text;
+        await parseAndAdd(text);
+      } catch (e) { showMsg(e.message || '二维码识别失败', 'err'); }
+    }
+
+    document.getElementById('exportBtn').onclick = () => {
+      const blob = new Blob([JSON.stringify(accounts, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${currentUser?.username || 'user'}-totp-backup.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    };
+
+    document.getElementById('clearBtn').onclick = async () => {
+      if (!currentUser) return;
+      if (!confirm('确定清空当前用户全部账号？')) return;
+      accounts = [];
+      await saveAccounts();
+      render();
+    };
+
+    importBackupInput.onchange = async () => {
+      const file = importBackupInput.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        if (!Array.isArray(parsed)) throw new Error('备份格式不对');
+        accounts = parsed;
+        await saveAccounts();
+        render();
+        showMsg('备份已导入。');
+      } catch (e) { showMsg(e.message || '导入失败', 'err'); }
+    };
+
+    setInterval(() => { if (currentUser) render(); }, 1000);
+    refreshMe();
+  </script>
+</body>
+</html>
